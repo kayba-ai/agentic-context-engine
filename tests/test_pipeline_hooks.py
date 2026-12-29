@@ -330,6 +330,26 @@ class TestCancelTokenVar:
         assert len(observed_tokens) == 1
         assert observed_tokens[0] is token
 
+    def test_nested_branch_children_inherit_independent_contexts(self):
+        class ReadToken(PassthroughStep):
+            def __init__(self, key: str):
+                self.key = key
+
+            def __call__(self, ctx: StepContext) -> StepContext:
+                observed = cancel_token_var.get()
+                cancel_token_var.set(None)
+                return ctx.replace(metadata={self.key: observed})
+
+        token = CancellationToken()
+        nested = Pipeline().branch(ReadToken("left"), ReadToken("right"))
+        result = (
+            Pipeline().then(nested).run([StepContext(sample=1)], cancel_token=token)
+        )
+
+        assert result[0].error is None
+        assert result[0].output.metadata == {"left": token, "right": token}
+        assert cancel_token_var.get() is None
+
     def test_contextvar_is_none_without_cancel_token(self):
         """When no cancel_token is passed, the contextvar is None inside steps."""
         observed_tokens = []
