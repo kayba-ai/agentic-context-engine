@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from enum import Enum
 from types import MappingProxyType
 from typing import Callable
@@ -162,7 +163,11 @@ class Branch:
         All branches run to completion before any failure is raised.
         """
         with ThreadPoolExecutor(max_workers=len(self.pipelines)) as executor:
-            futures: list = [executor.submit(p, ctx) for p in self.pipelines]  # type: ignore[arg-type]
+            # Each child needs its own context, including the caller's cancel token.
+            futures: list = [
+                executor.submit(copy_context().run, p, ctx)  # type: ignore[arg-type]
+                for p in self.pipelines
+            ]
             results: list[StepContext] = []
             failures: list[BaseException] = []
             for f in futures:
